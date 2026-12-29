@@ -55,6 +55,44 @@ fn deleting_enabled_agy_mcp_removes_its_native_entry() {
 }
 
 #[test]
+fn toggling_agy_on_codex_dynamic_auth_mcp_drops_unsupported_fields_only_from_the_native_entry() {
+    let _guard = test_mutex().lock().unwrap_or_else(|e| e.into_inner());
+    reset_test_fs();
+    let state = create_test_state().unwrap();
+    let server: McpServer = serde_json::from_value(json!({
+        "id": "codex-helper",
+        "name": "Codex Helper",
+        "server": {
+            "url": "https://example.test/mcp",
+            "http_headers_helper": "/usr/local/bin/python3 /path/to/helper.py",
+            "enabled_tools": ["read"]
+        },
+        "apps": { "codex": true, "agy": false }
+    }))
+    .unwrap();
+    state.db.save_mcp_server(&server).unwrap();
+
+    McpService::toggle_app(&state, "codex-helper", AppType::Agy, true).unwrap();
+
+    let stored = state.db.get_all_mcp_servers().unwrap();
+    assert!(stored["codex-helper"].apps.agy);
+    // 库里的共享规范不动，Codex 照常使用
+    assert_eq!(stored["codex-helper"].server, server.server);
+    let native: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(ensure_test_home().join(".gemini/config/mcp_config.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        native["mcpServers"]["codex-helper"],
+        json!({
+            "url": "https://example.test/mcp",
+            "enabledTools": ["read"],
+            "disabled": false
+        })
+    );
+}
+
+#[test]
 fn mcode_import_ignores_native_metadata_and_continues_after_conflicts() {
     let _guard = test_mutex().lock().unwrap();
     reset_test_fs();
@@ -879,6 +917,8 @@ command = "echo"
                 copilot: false,
                 codebuddy: false,
                 zcode: false,
+                qoder: false,
+                stepcode: false,
                 dsh: false,
                 workbuddy: false,
                 pi: false,
@@ -1035,6 +1075,8 @@ fn set_mcp_enabled_for_codex_writes_live_config() {
                 copilot: false,
                 codebuddy: false,
                 zcode: false,
+                qoder: false,
+                stepcode: false,
                 dsh: false,
                 workbuddy: false,
                 pi: false,
@@ -1111,6 +1153,8 @@ fn enabling_codex_mcp_skips_when_codex_dir_missing() {
                 copilot: false,
                 codebuddy: false,
                 zcode: false,
+                qoder: false,
+                stepcode: false,
                 dsh: false,
                 workbuddy: false,
                 pi: false,
@@ -1167,6 +1211,8 @@ fn upsert_mcp_server_disabling_app_removes_from_claude_live_config() {
                 copilot: false,
                 codebuddy: false,
                 zcode: false,
+                qoder: false,
+                stepcode: false,
                 dsh: false,
                 workbuddy: false,
                 pi: false,
@@ -1212,6 +1258,8 @@ fn upsert_mcp_server_disabling_app_removes_from_claude_live_config() {
                 copilot: false,
                 codebuddy: false,
                 zcode: false,
+                qoder: false,
+                stepcode: false,
                 dsh: false,
                 workbuddy: false,
                 pi: false,
@@ -1404,6 +1452,8 @@ fn enabling_gemini_mcp_skips_when_gemini_dir_missing() {
                 copilot: false,
                 codebuddy: false,
                 zcode: false,
+                qoder: false,
+                stepcode: false,
                 dsh: false,
                 workbuddy: false,
                 pi: false,
@@ -1470,6 +1520,8 @@ fn enabling_claude_mcp_skips_when_claude_config_absent() {
                 copilot: false,
                 codebuddy: false,
                 zcode: false,
+                qoder: false,
+                stepcode: false,
                 dsh: false,
                 workbuddy: false,
                 pi: false,
@@ -1536,6 +1588,8 @@ fn explicit_default_claude_dir_keeps_default_split_mcp_path() {
                 copilot: false,
                 codebuddy: false,
                 zcode: false,
+                qoder: false,
+                stepcode: false,
                 dsh: false,
                 workbuddy: false,
                 pi: false,
@@ -1603,6 +1657,8 @@ fn custom_claude_dir_writes_mcp_inside_config_dir() {
                 copilot: false,
                 codebuddy: false,
                 zcode: false,
+                qoder: false,
+                stepcode: false,
                 dsh: false,
                 workbuddy: false,
                 pi: false,
@@ -1693,6 +1749,8 @@ fn custom_claude_dir_sync_does_not_copy_default_profile() {
                 copilot: false,
                 codebuddy: false,
                 zcode: false,
+                qoder: false,
+                stepcode: false,
                 dsh: false,
                 workbuddy: false,
                 pi: false,
@@ -1788,6 +1846,8 @@ fn sync_all_enabled_removes_known_disabled_but_preserves_unknown_live_entries() 
                 copilot: false,
                 codebuddy: false,
                 zcode: false,
+                qoder: false,
+                stepcode: false,
                 dsh: false,
                 workbuddy: false,
                 pi: false,
@@ -1821,6 +1881,8 @@ fn sync_all_enabled_removes_known_disabled_but_preserves_unknown_live_entries() 
                 copilot: false,
                 codebuddy: false,
                 zcode: false,
+                qoder: false,
+                stepcode: false,
                 dsh: false,
                 workbuddy: false,
                 pi: false,
@@ -1877,7 +1939,9 @@ fn resync_targets_default_to_managed_apps_and_reject_unsupported() {
             "copilot",
             "workbuddy",
             "codebuddy",
-            "zcode"
+            "zcode",
+            "qoder",
+            "stepcode"
         ]
     );
     assert_eq!(McpService::resync_targets(Some(&[])).unwrap(), all);

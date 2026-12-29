@@ -35,6 +35,7 @@ import {
 } from "./formBits";
 import {
   connectionOf,
+  ignoredAuthFieldsOf,
   jsonTextOf,
   parseJsonText,
   recognizePaste,
@@ -185,18 +186,24 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
       : {};
 
   // JSON 页签里的改动要到切回表单才进草稿，这里按当前文字判断
-  const isSse = useMemo(() => {
+  const activeSpec = useMemo(() => {
     if (tab === "json") {
       const parsed = parseJsonText(jsonText, conn);
-      return parsed.ok && transportOf(parsed.spec) === "sse";
+      return parsed.ok ? parsed.spec : undefined;
     }
-    return conn.transport === "sse";
+    return specOf(conn);
   }, [conn, jsonText, tab]);
+  const isSse = activeSpec ? transportOf(activeSpec) === "sse" : false;
   // 隐藏的应用编辑时原样保留、照样写入，所以按全部启用状态判断
   const sseAppsIn = (list: readonly AppIdWith<"mcp">[]) =>
     isSse && !batch ? list.filter((app) => apps[app]) : [];
   const sseAsHttpApps = sseAppsIn(SSE_AS_HTTP_APPS);
   const sseRejectedApps = sseAppsIn(SSE_REJECTED_APPS);
+  const authIgnoredApps = batch
+    ? []
+    : APP_IDS_WITH.mcp.filter(
+        (app) => apps[app] && ignoredAuthFieldsOf(activeSpec, app).length > 0,
+      );
   const appNames = (list: AppIdWith<"mcp">[]) =>
     list.map((app) => APP_DISPLAY_NAME[app]).join(t("mcpPage.listSeparator"));
 
@@ -400,7 +407,7 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
     setSaving(true);
     let added = 0;
     let replaced = 0;
-    const failed: string[] = [];
+    const savedIds = new Set<string>();
     try {
       for (const item of chosen) {
         const base = item.exists ? existingServers[item.name] : undefined;
@@ -408,10 +415,10 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
           await upsertMutation.mutateAsync(
             buildEntry(item.name, item.spec, base),
           );
+          savedIds.add(item.name);
           if (item.exists) replaced += 1;
           else added += 1;
         } catch (error) {
-          failed.push(item.name);
           reportSaveError(error);
         }
       }
@@ -430,7 +437,17 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
         { closeButton: true },
       );
     }
-    if (failed.length === 0) await onSave();
+    if (savedIds.size === chosen.length) {
+      await onSave();
+    } else if (savedIds.size > 0) {
+      setBatch(
+        (current) =>
+          current && {
+            ...current,
+            items: current.items.filter((item) => !savedIds.has(item.name)),
+          },
+      );
+    }
   };
 
   const submitSingle = async () => {
@@ -665,6 +682,7 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
                         key={preset.id}
                         type="button"
                         aria-pressed={template === preset.id}
+                        disabled={saving}
                         onClick={() => pickTemplate(preset.id)}
                         className="h-7 whitespace-nowrap rounded-full border border-border-strong bg-surface px-3 text-body transition-colors hover:bg-subtle aria-pressed:bg-selected aria-pressed:font-medium"
                       >
@@ -682,6 +700,7 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
                 </label>
                 <textarea
                   id="mcp-paste"
+                  disabled={saving}
                   value={pasteText}
                   onChange={(event) => handlePaste(event.target.value)}
                   placeholder={t("mcpPage.drawer.pastePlaceholder")}
@@ -747,6 +766,7 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
                 </h3>
                 <button
                   type="button"
+                  disabled={saving}
                   onClick={() => {
                     setBatch(null);
                     setPaste(null);
@@ -1264,6 +1284,21 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
                 })}
               >
                 {t("mcpPage.drawer.sseRejectedBody")}
+              </Notice>
+            )}
+            {authIgnoredApps.length > 0 && (
+              <Notice
+                tone="warning"
+                title={t("mcpPage.drawer.authIgnoredTitle", {
+                  apps: appNames(authIgnoredApps),
+                })}
+              >
+                {t("mcpPage.drawer.authIgnoredBody", {
+                  fields: ignoredAuthFieldsOf(
+                    activeSpec,
+                    authIgnoredApps[0],
+                  ).join(", "),
+                })}
               </Notice>
             )}
           </div>

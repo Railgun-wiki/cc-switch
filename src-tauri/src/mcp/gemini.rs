@@ -68,6 +68,8 @@ pub fn import_from_gemini(config: &mut MultiAppConfig) -> Result<usize, AppError
                         pi: false,
                         omp: false,
                         zcode: false,
+                        qoder: false,
+                        stepcode: false,
                     },
                     description: None,
                     homepage: None,

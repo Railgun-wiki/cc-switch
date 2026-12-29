@@ -185,6 +185,54 @@ describe("McpFormModal (drawer)", () => {
     expect(mocks.upsert.mock.calls[0][0]).toMatchObject({ id: "linear" });
   });
 
+  it("retries only failed MCP imports after changing the target apps", async () => {
+    const saved = new Map<string, McpServer>();
+    mocks.upsert.mockImplementation(async (entry: McpServer) => {
+      if (entry.apps.pi && entry.server.type === "sse") {
+        throw new Error("Pi does not support SSE");
+      }
+      saved.set(entry.id, entry);
+    });
+    const { onSave } = renderForm({ visibleAppIds: ["claude", "pi"] });
+    fireEvent.change(screen.getByLabelText("mcpPage.drawer.paste"), {
+      target: {
+        value: JSON.stringify({
+          mcpServers: {
+            docs: { command: "docs-server" },
+            events: { type: "sse", url: "https://example.invalid/events" },
+            later: { command: "later-server" },
+          },
+        }),
+      },
+    });
+
+    const submit = () =>
+      screen.getByRole("button", { name: "mcpPage.drawer.addMany" });
+    await userEvent.click(screen.getByRole("checkbox", { name: "later" }));
+    await userEvent.click(submit());
+    expect(onSave).not.toHaveBeenCalled();
+    expect(saved.get("docs")?.apps.pi).toBe(true);
+    expect(
+      screen.queryByRole("checkbox", { name: "docs" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "events" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "later" })).not.toBeChecked();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Pi" }));
+    await userEvent.click(submit());
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect({
+      submitted: mocks.upsert.mock.calls.map(([entry]) => entry.id),
+      docsEnabledForPi: saved.get("docs")?.apps.pi,
+    }).toEqual({
+      submitted: ["docs", "events", "events"],
+      docsEnabledForPi: true,
+    });
+    expect(saved.get("events")?.apps).toMatchObject({
+      claude: true,
+      pi: false,
+    });
+  });
+
   it("keeps hidden apps' flags when overwriting an existing server from a batch", async () => {
     // Hermes 从侧栏隐藏了：覆盖 figma 时它在 Hermes 的开关要原样带回，不能被当成关掉
     renderForm({
@@ -396,6 +444,80 @@ describe("McpFormModal (drawer)", () => {
     });
     expect(
       screen.getByText("mcpPage.drawer.sseAsHttpTitle"),
+    ).toBeInTheDocument();
+  });
+
+  it("warns when an HTTP server with dynamic auth fields is written to Antigravity", async () => {
+    renderForm({
+      editingId: "codex-remote",
+      visibleAppIds: ["codex", "agy"],
+      initialData: {
+        id: "codex-remote",
+        name: "codex-remote",
+        server: {
+          type: "http",
+          url: "https://example.test/mcp",
+          http_headers_helper: "/usr/local/bin/python3 /path/to/helper.py",
+        },
+        apps: { codex: true, agy: true } as McpServer["apps"],
+      },
+    });
+    expect(
+      screen.getByText("mcpPage.drawer.authIgnoredTitle"),
+    ).toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: /Antigravity/ }),
+    );
+    expect(
+      screen.queryByText("mcpPage.drawer.authIgnoredTitle"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("follows the JSON tab when checking for auth fields Antigravity ignores", async () => {
+    renderForm({ visibleAppIds: ["codex", "agy"] });
+    expect(
+      screen.queryByText("mcpPage.drawer.authIgnoredTitle"),
+    ).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "JSON" }));
+    fireEvent.change(screen.getByLabelText("mcpPage.drawer.jsonLabel"), {
+      target: {
+        value:
+          '{"url":"https://example.test/mcp","bearer_token_env_var":"API_TOKEN"}',
+      },
+    });
+    expect(
+      screen.getByText("mcpPage.drawer.authIgnoredTitle"),
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("mcpPage.drawer.jsonLabel"), {
+      target: {
+        value:
+          '{"serverUrl":"https://example.test/mcp","headersHelper":"/usr/local/bin/helper"}',
+      },
+    });
+    expect(
+      screen.getByText("mcpPage.drawer.authIgnoredTitle"),
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("mcpPage.drawer.jsonLabel"), {
+      target: {
+        value:
+          '{"serverUrl":"https://developerknowledge.googleapis.com/mcp","authProviderType":"google_credentials"}',
+      },
+    });
+    expect(
+      screen.queryByText("mcpPage.drawer.authIgnoredTitle"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("mcpPage.drawer.jsonLabel"), {
+      target: {
+        value:
+          '{"serverUrl":"https://developerknowledge.googleapis.com/mcp","auth_provider_type":"google_credentials"}',
+      },
+    });
+    expect(
+      screen.getByText("mcpPage.drawer.authIgnoredTitle"),
     ).toBeInTheDocument();
   });
 

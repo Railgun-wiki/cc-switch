@@ -17,12 +17,14 @@ export const APP_DISPLAY_NAME: Record<AppId, string> = {
   mcode: "MiniMax Code",
   kimi: "Kimi Code",
   dsh: "DeepSeek Harness",
+  qoder: "Qoder CLI",
   agy: "Antigravity",
   omp: "Oh My Pi",
-  copilot: "Copilot CLI",
+  copilot: "GitHub Copilot CLI",
   workbuddy: "WorkBuddy",
-  codebuddy: "CodeBuddy",
+  codebuddy: "CodeBuddy CLI",
   zcode: "ZCode",
+  stepcode: "Step Code",
 };
 
 const APP_ICON_NAME: Record<AppId, string> = {
@@ -38,12 +40,14 @@ const APP_ICON_NAME: Record<AppId, string> = {
   mcode: "minimax",
   kimi: "kimi",
   dsh: "deepseek",
+  qoder: "qoder",
   agy: "antigravity",
   omp: "omp",
   copilot: "githubcopilot",
   workbuddy: "workbuddy",
   codebuddy: "codebuddy",
   zcode: "zcode",
+  stepcode: "stepfun",
 };
 
 export type AppGlyphBadge = "terminal" | "desktop";

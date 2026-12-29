@@ -30,6 +30,8 @@ macro_rules! app_flags {
             #[serde(default)]
             pub zcode: bool,
             #[serde(default)]
+            pub qoder: bool,
+            #[serde(default)]
             pub claude: bool,
             #[serde(default)]
             pub codex: bool,
@@ -45,11 +47,13 @@ macro_rules! app_flags {
             pub pi: bool,
             #[serde(default)]
             pub omp: bool,
+            #[serde(default)]
+            pub stepcode: bool,
         }
 
         impl $name {
             /// [`Self::enabled_apps`] 的顺序：同步、移除都按它走，不要随意调整
-            const ORDER: [AppType; 16] = [
+            const ORDER: [AppType; 18] = [
                 AppType::Claude,
                 AppType::Codex,
                 AppType::Gemini,
@@ -66,6 +70,8 @@ macro_rules! app_flags {
                 AppType::Pi,
                 AppType::Omp,
                 AppType::ZCode,
+                AppType::Qoder,
+                AppType::StepCode,
             ];
 
             fn slot(&mut self, app: &AppType) -> Option<&mut bool> {
@@ -86,13 +92,15 @@ macro_rules! app_flags {
                     AppType::WorkBuddy => Some(&mut self.workbuddy),
                     AppType::Codebuddy => Some(&mut self.codebuddy),
                     AppType::ZCode => Some(&mut self.zcode),
+                    AppType::Qoder => Some(&mut self.qoder),
+                    AppType::StepCode => Some(&mut self.stepcode),
                     AppType::OpenClaw | AppType::ClaudeDesktop => None,
                 }
             }
 
             /// 检查指定应用是否启用
             pub fn is_enabled_for(&self, app: &AppType) -> bool {
-                // 只维护一张 `slot` 映射表；读取时复制 16 个 bool 换取不写第二张表
+                // 只维护一张 `slot` 映射表；读取时复制 17 个 bool 换取不写第二张表
                 self.clone().slot(app).is_some_and(|enabled| *enabled)
             }
 
@@ -251,7 +259,7 @@ pub struct McpRoot {
     /// OpenCode MCP 配置（v4.0.0+，实际使用 opencode.json）
     #[serde(default, skip_serializing_if = "McpConfig::is_empty")]
     pub opencode: McpConfig,
-    /// OpenClaw MCP 配置（v4.1.0+，实际使用 openclaw.json）
+    /// OpenClaw MCP 配置（历史保留字段，OpenClaw 不通过 CC Switch 管理 MCP）
     #[serde(default, skip_serializing_if = "McpConfig::is_empty")]
     pub openclaw: McpConfig,
     /// Hermes MCP 配置（实际使用 config.yaml）
@@ -336,6 +344,8 @@ pub enum AppType {
     WorkBuddy,
     Codebuddy,
     ZCode,
+    Qoder,
+    StepCode,
 }
 
 /// 一个应用支持哪些功能。每个应用都在 [`AppType::spec`] 里写全每一项，新增应用时漏写
@@ -358,6 +368,11 @@ pub struct AppSpec {
     pub route_mode: bool,
     /// 支持 Stack 模式（`mode::stack`）
     pub stack: bool,
+    /// 支持桌面端安装探测与优雅重启（只给改了配置必须重启的桌面版做）
+    pub desktop_app: bool,
+    /// 改写客户端配置后要提示重启才能生效。累加式一律为 false：DSH、ZCode、WorkBuddy 和
+    /// OpenCode 2.x 会自己重读配置；OpenCode 1.x 不会，由用户自己重启
+    pub restart_to_apply: bool,
 }
 
 impl AppType {
@@ -370,6 +385,8 @@ impl AppType {
                 local_proxy: true,
                 route_mode: true,
                 stack: true,
+                desktop_app: false,
+                restart_to_apply: false,
             },
             AppType::ClaudeDesktop => AppSpec {
                 id: "claude-desktop",
@@ -377,6 +394,8 @@ impl AppType {
                 local_proxy: false,
                 route_mode: true,
                 stack: true,
+                desktop_app: true,
+                restart_to_apply: true,
             },
             AppType::Codex => AppSpec {
                 id: "codex",
@@ -384,6 +403,8 @@ impl AppType {
                 local_proxy: true,
                 route_mode: true,
                 stack: true,
+                desktop_app: true,
+                restart_to_apply: true,
             },
             AppType::Gemini => AppSpec {
                 id: "gemini",
@@ -391,6 +412,8 @@ impl AppType {
                 local_proxy: true,
                 route_mode: true,
                 stack: false,
+                desktop_app: false,
+                restart_to_apply: true,
             },
             AppType::GrokBuild => AppSpec {
                 id: "grokbuild",
@@ -398,6 +421,8 @@ impl AppType {
                 local_proxy: true,
                 route_mode: true,
                 stack: false,
+                desktop_app: false,
+                restart_to_apply: true,
             },
             AppType::OpenCode => AppSpec {
                 id: "opencode",
@@ -405,6 +430,8 @@ impl AppType {
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
+                desktop_app: false,
+                restart_to_apply: false,
             },
             AppType::OpenClaw => AppSpec {
                 id: "openclaw",
@@ -412,6 +439,8 @@ impl AppType {
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
+                desktop_app: false,
+                restart_to_apply: false,
             },
             AppType::Hermes => AppSpec {
                 id: "hermes",
@@ -419,6 +448,8 @@ impl AppType {
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
+                desktop_app: false,
+                restart_to_apply: false,
             },
             AppType::Pi => AppSpec {
                 id: "pi",
@@ -426,6 +457,8 @@ impl AppType {
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
+                desktop_app: false,
+                restart_to_apply: false,
             },
             AppType::Mcode => AppSpec {
                 id: "mcode",
@@ -433,6 +466,8 @@ impl AppType {
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
+                desktop_app: false,
+                restart_to_apply: false,
             },
             AppType::Kimi => AppSpec {
                 id: "kimi",
@@ -440,6 +475,8 @@ impl AppType {
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
+                desktop_app: false,
+                restart_to_apply: false,
             },
             AppType::Dsh => AppSpec {
                 id: "dsh",
@@ -447,6 +484,8 @@ impl AppType {
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
+                desktop_app: false,
+                restart_to_apply: false,
             },
             AppType::Agy => AppSpec {
                 id: "agy",
@@ -454,6 +493,8 @@ impl AppType {
                 local_proxy: true,
                 route_mode: true,
                 stack: true,
+                desktop_app: true,
+                restart_to_apply: true,
             },
             AppType::Omp => AppSpec {
                 id: "omp",
@@ -461,6 +502,8 @@ impl AppType {
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
+                desktop_app: false,
+                restart_to_apply: false,
             },
             AppType::Copilot => AppSpec {
                 id: "copilot",
@@ -468,6 +511,8 @@ impl AppType {
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
+                desktop_app: false,
+                restart_to_apply: false,
             },
             AppType::WorkBuddy => AppSpec {
                 id: "workbuddy",
@@ -475,6 +520,8 @@ impl AppType {
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
+                desktop_app: false,
+                restart_to_apply: false,
             },
             AppType::Codebuddy => AppSpec {
                 id: "codebuddy",
@@ -482,6 +529,8 @@ impl AppType {
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
+                desktop_app: false,
+                restart_to_apply: false,
             },
             AppType::ZCode => AppSpec {
                 id: "zcode",
@@ -489,6 +538,28 @@ impl AppType {
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
+                desktop_app: false,
+                restart_to_apply: false,
+            },
+            // 国际版、国内版是同一个应用，按设备设置 `qoderEdition` 选数据目录和 CLI。
+            // 累加式（同 Kimi）：卡片存库，「添加」写进所选版本 settings.json 的 providers。
+            AppType::Qoder => AppSpec {
+                id: "qoder",
+                additive: true,
+                local_proxy: false,
+                route_mode: false,
+                stack: false,
+                desktop_app: false,
+                restart_to_apply: false,
+            },
+            AppType::StepCode => AppSpec {
+                id: "stepcode",
+                additive: true,
+                local_proxy: false,
+                route_mode: false,
+                stack: false,
+                desktop_app: false,
+                restart_to_apply: false,
             },
         }
     }
@@ -517,13 +588,15 @@ impl AppType {
             AppType::Agy => "Antigravity",
             AppType::Omp => "Oh My Pi",
             AppType::Copilot => "Copilot CLI",
-            AppType::Codebuddy => "CodeBuddy",
+            AppType::Codebuddy => "CodeBuddy CLI",
             AppType::ZCode => "ZCode",
+            AppType::Qoder => "Qoder CLI",
+            AppType::StepCode => "Step Code",
         }
     }
 
     /// 所有应用，按默认顺序
-    pub const ALL: [AppType; 18] = [
+    pub const ALL: [AppType; 20] = [
         AppType::Claude,
         AppType::ClaudeDesktop,
         AppType::Codex,
@@ -542,6 +615,8 @@ impl AppType {
         AppType::WorkBuddy,
         AppType::Codebuddy,
         AppType::ZCode,
+        AppType::Qoder,
+        AppType::StepCode,
     ];
 
     pub fn all() -> impl Iterator<Item = AppType> {
@@ -607,10 +682,12 @@ impl FromStr for AppType {
             "workbuddy" | "work-buddy" | "work_buddy" => Ok(AppType::WorkBuddy),
             "codebuddy" | "codebuddy-code" | "codebuddy_code" => Ok(AppType::Codebuddy),
             "zcode" | "z-code" | "z_code" => Ok(AppType::ZCode),
+            "qoder" | "qoder-cli" | "qodercli" => Ok(AppType::Qoder),
+            "stepcode" | "step-code" | "step_code" => Ok(AppType::StepCode),
             other => Err(AppError::localized(
                 "unsupported_app",
-                format!("不支持的应用标识: '{other}'。可选值: claude, claude-desktop, codex, gemini, grokbuild, opencode, openclaw, hermes, pi, mcode, kimi, dsh, agy, omp, copilot, workbuddy, codebuddy, zcode。"),
-                format!("Unsupported app id: '{other}'. Allowed: claude, claude-desktop, codex, gemini, grokbuild, opencode, openclaw, hermes, pi, mcode, kimi, dsh, agy, omp, copilot, workbuddy, codebuddy, zcode."),
+                format!("不支持的应用标识: '{other}'。可选值: claude, claude-desktop, codex, gemini, grokbuild, opencode, openclaw, hermes, pi, mcode, kimi, dsh, agy, omp, copilot, workbuddy, codebuddy, zcode, qoder, stepcode。"),
+                format!("Unsupported app id: '{other}'. Allowed: claude, claude-desktop, codex, gemini, grokbuild, opencode, openclaw, hermes, pi, mcode, kimi, dsh, agy, omp, copilot, workbuddy, codebuddy, zcode, qoder, stepcode."),
             )),
         }
     }
@@ -966,11 +1043,13 @@ impl MultiAppConfig {
             | AppType::Kimi
             | AppType::Dsh
             | AppType::ZCode
+            | AppType::Qoder
             | AppType::Agy
             | AppType::Omp
             | AppType::Copilot
             | AppType::WorkBuddy
-            | AppType::Codebuddy => return Ok(false),
+            | AppType::Codebuddy
+            | AppType::StepCode => return Ok(false),
         };
 
         prompts.insert(id, prompt);
@@ -1012,18 +1091,20 @@ impl MultiAppConfig {
                 AppType::Gemini => &self.mcp.gemini.servers,
                 AppType::GrokBuild => continue,
                 AppType::OpenCode => &self.mcp.opencode.servers,
-                AppType::OpenClaw => continue, // OpenClaw MCP is still in development, skip
+                AppType::OpenClaw => continue, // OpenClaw does not use CC Switch MCP management, skip
                 AppType::Hermes => continue,   // Hermes didn't exist in v3.6.x, skip
                 AppType::Pi
                 | AppType::Mcode
                 | AppType::Kimi
                 | AppType::Dsh
                 | AppType::ZCode
+                | AppType::Qoder
                 | AppType::Agy
                 | AppType::Omp
                 | AppType::Copilot
                 | AppType::WorkBuddy
-                | AppType::Codebuddy => continue, // Pi didn't exist in v3.6.x, skip
+                | AppType::Codebuddy
+                | AppType::StepCode => continue, // Apps added after v3.6.x, skip
             };
 
             for (id, entry) in old_servers {
@@ -1186,6 +1267,16 @@ mod tests {
         assert_eq!("ohmypi".parse::<AppType>().unwrap(), AppType::Omp);
         assert_eq!("OMP".parse::<AppType>().unwrap(), AppType::Omp);
         assert_eq!(AppType::Omp.as_str(), "omp");
+    }
+
+    #[test]
+    fn app_type_parses_stepcode_aliases() {
+        assert_eq!("stepcode".parse::<AppType>().unwrap(), AppType::StepCode);
+        assert_eq!("step-code".parse::<AppType>().unwrap(), AppType::StepCode);
+        assert_eq!("step_code".parse::<AppType>().unwrap(), AppType::StepCode);
+        assert_eq!("STEPCODE".parse::<AppType>().unwrap(), AppType::StepCode);
+        assert_eq!(AppType::StepCode.as_str(), "stepcode");
+        assert_eq!(AppType::StepCode.display_name(), "Step Code");
     }
 
     fn write_prompt_file(app: AppType, content: &str) {
